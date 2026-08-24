@@ -30,6 +30,13 @@ class Message:
 
 
 @dataclass(slots=True)
+class RelatedPlan:
+    path: str
+    name: str | None = None
+    overview: str | None = None
+
+
+@dataclass(slots=True)
 class Conversation:
     host: str
     source_path: str
@@ -45,6 +52,13 @@ class Conversation:
     messages: list[Message] = field(default_factory=list)
     source_artifacts: list[SourceArtifact] = field(default_factory=list)
     extra: dict[str, Any] = field(default_factory=dict)
+    is_subagent: bool = False
+    parent_session_id: str | None = None
+    agent_id: str | None = None
+    agent_type: str | None = None
+    agent_description: str | None = None
+    children: list[Conversation] = field(default_factory=list)
+    related_plans: list[RelatedPlan] = field(default_factory=list)
 
     @property
     def message_count(self) -> int:
@@ -76,6 +90,8 @@ class Conversation:
         payload = asdict(self)
         payload["message_count"] = self.message_count
         payload["date_bucket"] = self.date_bucket
+        payload["children"] = [child.to_dict() for child in self.children]
+        payload["related_plans"] = [asdict(plan) for plan in self.related_plans]
         return payload
 
 
@@ -86,11 +102,13 @@ class ExtractionSummary:
     discovered_files: list[SourceArtifact] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     schema_probe: list[dict[str, Any]] = field(default_factory=list)
+    total_conversation_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "generated_at": self.generated_at,
             "conversation_count": len(self.conversations),
+            "total_conversation_count": self.total_conversation_count or len(self.conversations),
             "discovered_file_count": len(self.discovered_files),
             "warnings": self.warnings,
             "schema_probe": self.schema_probe,

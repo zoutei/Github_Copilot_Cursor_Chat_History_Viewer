@@ -131,6 +131,24 @@ input, select {
   background: rgba(94, 234, 212, 0.12);
   border-color: rgba(94, 234, 212, 0.28);
 }
+.badge.subagent { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+.subagent-group {
+  margin: 0.75rem 0.95rem 0.95rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border);
+}
+.subagent-group > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 0.5rem;
+}
+.plan-links {
+  margin: 0.35rem 0.95rem 0.75rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.plan-links a { color: var(--accent-2); }
 .messages { border-top: 1px solid var(--border); }
 .message {
   padding: 0.8rem 0.95rem;
@@ -487,14 +505,14 @@ def render_index(summary: ExtractionSummary, redact_config: RedactionConfig | No
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Copilot &amp; Cursor Chat History</title>
+<title>AI Chat History</title>
 <style>{STYLE}</style>
 </head>
 <body>
 <script type="application/json" id="filter-options">{filter_options_json}</script>
 <header>
-  <h1>Copilot &amp; Cursor Chat History</h1>
-  <div class="subtitle">Generated {html.escape(summary.generated_at)} · <span id="visible-count">{len(conversations)}</span> visible of {len(conversations)} conversations · {len(summary.discovered_files)} source files</div>
+  <h1>AI Chat History</h1>
+  <div class="subtitle">Generated {html.escape(summary.generated_at)} · <span id="visible-count">{len(conversations)}</span> visible of {len(conversations)} parent conversations ({summary.total_conversation_count} total including subagents) · {len(summary.discovered_files)} source files</div>
 </header>
 <main>
   <aside class="sidebar">
@@ -598,6 +616,8 @@ def render_conversation(conversation: Conversation, redact_config: RedactionConf
         badges.append(f'<span class="badge remote">ssh:{html.escape(conversation.remote_host)}</span>')
     if conversation.message_count:
         badges.append(f'<span class="badge">{conversation.message_count} messages</span>')
+    if conversation.children:
+        badges.append(f'<span class="badge subagent">{len(conversation.children)} subagents</span>')
 
     message_blocks = []
     for message in conversation.messages:
@@ -619,6 +639,8 @@ def render_conversation(conversation: Conversation, redact_config: RedactionConf
         )
 
     dataset = html.escape(json.dumps(filter_payload, ensure_ascii=False), quote=True)
+    plan_html = _render_plan_links(conversation, redact_config)
+    subagent_html = _render_subagents(conversation, redact_config)
 
     return f"""<details class="conversation" data-conversation="{dataset}">
   <summary>
@@ -632,9 +654,11 @@ def render_conversation(conversation: Conversation, redact_config: RedactionConf
     </div>
     <div class="badge-row">{''.join(badges)}</div>
   </summary>
+  {plan_html}
   <div class="messages">
     {''.join(message_blocks) if message_blocks else '<div class="message"><div class="small">No messages in this session.</div></div>'}
   </div>
+  {subagent_html}
 </details>"""
 
 
@@ -655,8 +679,67 @@ def _filter_payload(conversation: Conversation, redact_config: RedactionConfig |
         "sort_date": conversation.modified_at or conversation.created_at or "",
         "date_bucket": conversation.date_bucket,
         "message_count": conversation.message_count,
+        "subagent_count": len(conversation.children),
         "search_preview": " ".join(previews)[:1200],
     }
+
+
+def _render_plan_links(conversation: Conversation, redact_config: RedactionConfig | None) -> str:
+    if not conversation.related_plans:
+        return ""
+    links = []
+    for plan in conversation.related_plans:
+        label = plan.name or Path(plan.path).name
+        path = _maybe_redact(plan.path, redact_config)
+        links.append(f'<div><a href="file://{html.escape(path)}">{html.escape(label)}</a></div>')
+    return f'<div class="plan-links"><strong>Related plans</strong>{"".join(links)}</div>'
+
+
+def _render_subagents(conversation: Conversation, redact_config: RedactionConfig | None) -> str:
+    if not conversation.children:
+        return ""
+    cards = "".join(_render_subagent_card(child, redact_config) for child in conversation.children)
+    return f"""<details class="subagent-group">
+  <summary>Subagents ({len(conversation.children)})</summary>
+  {cards}
+</details>"""
+
+
+def _render_subagent_card(conversation: Conversation, redact_config: RedactionConfig | None) -> str:
+    label_parts = [conversation.agent_type or "subagent"]
+    if conversation.agent_description:
+        label_parts.append(conversation.agent_description)
+    label = " · ".join(part for part in label_parts if part)
+    preview = conversation.messages[0].summary if conversation.messages else conversation.title
+    return f"""<details class="conversation">
+  <summary>
+    <div class="title-row">
+      <strong>{html.escape(label)}</strong>
+      <span class="small">{conversation.message_count} messages</span>
+    </div>
+    <div class="meta"><span>{html.escape(_maybe_redact(preview or '', redact_config))}</span></div>
+  </summary>
+  <div class="messages">
+    {''.join(_render_message_block(message, redact_config) for message in conversation.messages[:12])}
+  </div>
+</details>"""
+
+
+def _render_message_block(message, redact_config: RedactionConfig | None) -> str:
+    content = _maybe_redact(message.content, redact_config)
+    detail_html = ""
+    if message.collapsible and message.detail:
+        detail = _maybe_redact(message.detail, redact_config)
+        detail_html = f"""<details>
+  <summary>Show thoughts / tools / code edits</summary>
+  <pre>{html.escape(detail)}</pre>
+</details>"""
+    return f"""<div class="message">
+  <div class="role">{html.escape(message.role)}</div>
+  <div class="timestamp">{html.escape(message.timestamp or '')}</div>
+  <pre>{html.escape(content)}</pre>
+  {detail_html}
+</div>"""
 
 
 def _maybe_redact(text: str, redact_config: RedactionConfig | None) -> str:

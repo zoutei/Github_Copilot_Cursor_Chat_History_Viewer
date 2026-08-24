@@ -40,7 +40,6 @@ def parse_workspace_uri(uri: str) -> dict[str, Any]:
     if scheme == "file":
         folder_path = unquote(parsed.path)
     elif scheme == "vscode-remote":
-        # vscode-remote://ssh-remote%2Bscience10/home/kshukawa/syndiff
         authority = unquote(parsed.netloc or "")
         if authority.startswith("ssh-remote+"):
             remote_host = authority.split("+", 1)[1]
@@ -62,12 +61,30 @@ def parse_workspace_uri(uri: str) -> dict[str, Any]:
 
 
 def decode_cursor_project_slug(slug: str) -> str:
-    """Decode ~/.cursor/projects/<slug> back to a filesystem path when possible."""
+    """Best-effort decode of ~/.cursor/projects/<slug> (lossy: underscores become hyphens)."""
     if slug.isdigit() or slug.startswith("var-folders"):
         return slug
     if slug.startswith("Users-") or slug.startswith("users-"):
         return "/" + "/".join(slug.split("-"))
-    return slug.replace("-", "/")
+    if slug.startswith("home-") or slug.startswith("Home-"):
+        return "/" + "/".join(slug.split("-"))
+    decoded = slug.replace("-", "/")
+    if not decoded.startswith("/"):
+        decoded = "/" + decoded
+    return decoded
+
+
+def decode_claude_project_slug(slug: str) -> str:
+    """Best-effort decode of ~/.claude/projects/<slug> (lossy)."""
+    cleaned = slug.lstrip("-")
+    if cleaned.startswith("Users-") or cleaned.startswith("users-"):
+        return "/" + "/".join(cleaned.split("-"))
+    if cleaned.startswith("home-") or cleaned.startswith("Home-"):
+        return "/" + "/".join(cleaned.split("-"))
+    decoded = cleaned.replace("-", "/")
+    if not decoded.startswith("/"):
+        decoded = "/" + decoded
+    return decoded
 
 
 def workspace_from_storage_path(path: Path, workspace_map: dict[str, dict[str, Any]]) -> dict[str, Any] | None:

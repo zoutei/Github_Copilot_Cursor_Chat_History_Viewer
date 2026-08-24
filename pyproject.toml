@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "copilot-chat-history"
 version = "0.1.0"
-description = "Local extractor and HTML viewer for GitHub Copilot and Cursor chat history"
+description = "Local extractor and HTML viewer for GitHub Copilot, Cursor, Claude Code, Codex, and Copilot CLI chat history"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []

@@ -36,6 +36,10 @@ def probe_schemas(source_roots: list[Path] | None = None, sample_limit: int = 3)
                 results.append(_probe_chat_session(item))
             elif item.kind == "agent_transcript":
                 results.append(_probe_agent_transcript(item))
+            elif item.kind == "codex_session":
+                results.append(_probe_jsonl_types(item, payload_key="payload"))
+            elif item.kind == "copilot_cli_session":
+                results.append(_probe_jsonl_types(item, payload_key="data"))
             elif item.kind == "sqlite":
                 results.append(_probe_sqlite(item))
             elif item.kind == "json":
@@ -113,6 +117,34 @@ def _probe_agent_transcript(item: DiscoveredFile) -> SchemaProbeResult:
             "line_count": len(lines),
             "roles": sorted(roles),
             "content_types": sorted(content_types),
+            "workspace": item.workspace_path,
+        },
+    )
+
+
+def _probe_jsonl_types(item: DiscoveredFile, payload_key: str) -> SchemaProbeResult:
+    lines = item.path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    types: set[str] = set()
+    nested_types: set[str] = set()
+    for line in lines[:40]:
+        if not line.strip():
+            continue
+        payload = json.loads(line)
+        types.add(str(payload.get("type", "unknown")))
+        nested = payload.get(payload_key)
+        if isinstance(nested, dict) and nested.get("type"):
+            nested_types.add(str(nested.get("type")))
+            item_payload = nested.get("item")
+            if isinstance(item_payload, dict) and item_payload.get("type"):
+                nested_types.add(str(item_payload.get("type")))
+    return SchemaProbeResult(
+        path=str(item.path),
+        host=item.host,
+        kind=item.kind,
+        shape={
+            "line_count": len(lines),
+            "types": sorted(types),
+            "nested_types": sorted(nested_types),
             "workspace": item.workspace_path,
         },
     )
